@@ -1,6 +1,7 @@
 
 import { useState } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { useAuth } from "../auth/useAuth.js";
 import styles from "./Layout.module.css";
 
 function temaInitiala() {
@@ -17,6 +18,13 @@ function navClass({ isActive }) {
 
 export default function Layout() {
     const [tema, setTema] = useState(temaInitiala);
+    const { user, logout } = useAuth();
+    const navigate = useNavigate();
+
+    function handleLogout() {
+        logout();
+        navigate("/login");
+    }
 
     function handleTema() {
         const temaNoua = tema === "dark" ? "light" : "dark";
@@ -31,13 +39,15 @@ export default function Layout() {
                 <div className={styles.inner}>
                     <div className={styles.topBar}>
                         <nav className={styles.nav} data-testid="nav">
-                            <NavLink
-                                to="/"
-                                end
-                                className={navClass}
-                            >
-                                Operațiuni
-                            </NavLink>
+                            {user && (
+                                <NavLink
+                                    to="/"
+                                    end
+                                    className={navClass}
+                                >
+                                    Operațiuni
+                                </NavLink>
+                            )}
 
                             <NavLink
                                 to="/despre"
@@ -45,17 +55,56 @@ export default function Layout() {
                             >
                                 Despre
                             </NavLink>
+
+                            {!user && (
+                                <>
+                                    <NavLink
+                                        to="/login"
+                                        className={navClass}
+                                    >
+                                        Autentificare
+                                    </NavLink>
+
+                                    <NavLink
+                                        to="/register"
+                                        className={navClass}
+                                    >
+                                        Cont nou
+                                    </NavLink>
+                                </>
+                            )}
                         </nav>
 
-                        <button
-                            className={styles.themeToggle}
-                            onClick={handleTema}
-                            aria-pressed={tema === "dark"}
-                        >
-                            {tema === "dark"
-                                ? "Mod luminos"
-                                : "Mod întunecat"}
-                        </button>
+                        <div className={styles.actions}>
+                            {user && (
+                                <>
+                                    <span
+                                        className={styles.user}
+                                        data-testid="user-name"
+                                    >
+                                        {user.nume}
+                                    </span>
+
+                                    <button
+                                        className={styles.logout}
+                                        onClick={handleLogout}
+                                        data-testid="logout"
+                                    >
+                                        Ieșire
+                                    </button>
+                                </>
+                            )}
+
+                            <button
+                                className={styles.themeToggle}
+                                onClick={handleTema}
+                                aria-pressed={tema === "dark"}
+                            >
+                                {tema === "dark"
+                                    ? "Mod luminos"
+                                    : "Mod întunecat"}
+                            </button>
+                        </div>
                     </div>
 
                     <div className={styles.brand}>

@@ -16,7 +16,7 @@ The project is built with React, Vite, React Router and CSS Modules on the front
 | type | fixed values | Maintenance, Repair, Inspection |
 | description | text | Optional, maximum 500 characters |
 | categorie_id | relation | Optional link to `categorii` (Motor, Frâne, Anvelope, Sistem electric) |
-| user_id | relation | The owner of the item (demo user until Stage 11) |
+| user_id | relation | The owner of the item, taken from the JWT token |
 | created_at | date | Set by the database |
 
 Allowed values for `type`:
@@ -25,14 +25,16 @@ Allowed values for `type`:
 - `repair`
 - `inspection`
 
-The initial sample data contains six operations:
+The initial sample data contains six operations, three for each demo user:
 
-1. Engine oil change, completed, Maintenance, Motor
-2. Front brake pad replacement, pending, Repair, Frâne
-3. Tire pressure check, pending, Inspection, Anvelope
-4. Air filter change, pending, Maintenance, Motor
-5. Electrical system check, completed, Inspection, Sistem electric
-6. Interior cleaning, pending, Maintenance, no category
+1. Engine oil change, completed, Maintenance, Motor (Ana)
+2. Front brake pad replacement, pending, Repair, Frâne (Ana)
+3. Tire pressure check, pending, Inspection, Anvelope (Ana)
+4. Air filter change, pending, Maintenance, Motor (Bogdan)
+5. Electrical system check, completed, Inspection, Sistem electric (Bogdan)
+6. Interior cleaning, pending, Maintenance, no category (Bogdan)
+
+Demo accounts: `ana@mentenanta.local` and `bogdan@mentenanta.local`, password `parola123`.
 
 From Stage 10 the data is stored in MariaDB and initialized by `database/schema.sql`.
 
@@ -149,7 +151,11 @@ DB_PORT=3306
 DB_USER=mentenanta
 DB_PASSWORD=mentenanta_schimba_ma
 DB_NAME=mentenanta
+JWT_SECRET=schimba-ma-cu-un-secret-lung-si-aleator-minim-32-caractere
+JWT_EXPIRES_IN=2h
 ```
+
+`JWT_SECRET` in `backend/.env` must be replaced with a long random value (see Stage 11).
 
 The backend reads `backend/.env` through `dotenv`, so it must be started from `backend/`.
 
@@ -159,8 +165,10 @@ The `PORT` and `CORS_ORIGIN` environment variables can also be supplied when sta
 
 | URL | Page |
 |---|---|
-| `/` | Maintenance dashboard and operations list |
-| `/operatiuni/:id` | Detail page for a single operation |
+| `/login` | Login |
+| `/register` | Create an account |
+| `/` | Maintenance dashboard and operations list (requires login) |
+| `/operatiuni/:id` | Detail page for a single operation (requires login) |
 | `/despre` | About the application |
 | Any other URL | Custom 404 page |
 
@@ -193,7 +201,7 @@ The backend uses its own `package.json` and `package-lock.json`.
 | Tool | Used for |
 |---|---|
 | ChatGPT | Project theme definition, README structure, implementation guidance through Stage 9, React components, state management, API integration, forms, validation, CRUD operations, React Router, CSS Modules, Express backend, server-side validation, error handling and CORS |
-| Claude | Stage 10: MariaDB schema, Docker Compose, database connection pool, parameterized queries, JOIN, reusable form and editing on the detail page |
+| Claude | Stage 10: MariaDB schema, Docker Compose, database connection pool, parameterized queries, JOIN, reusable form and editing on the detail page; Stage 11: bcrypt passwords, JWT authentication, protected routes, data ownership, React authentication context and login/register pages |
 
 Details per stage are documented in the `ai-log/` folder.
 
@@ -849,7 +857,7 @@ Passwords are stored in `.env` files, which are ignored by Git. Only `.env.examp
 
 | Table | Purpose |
 |---|---|
-| `users` | Application users (one demo user until Stage 11) |
+| `users` | Application users |
 | `categorii` | Vehicle systems: Motor, Frâne, Anvelope, Sistem electric |
 | `operatiuni` | Maintenance operations |
 
@@ -951,6 +959,146 @@ Expected: the text is saved as a normal operation name, with code `201`, and the
 4. Run `docker compose down -v`, then `docker compose up -d`: the database returns to the data from `schema.sql`.
 
 
+## Stage 11: authentication with JWT
+
+Stage 11 adds user accounts: register, login and logout.
+
+Passwords are stored only as bcrypt hashes. Every operation belongs to a user, and the user id always comes from the JWT token, never from the request body, the URL or the query string.
+
+Demo accounts (password for both: `parola123`):
+
+| User | Email | Operations |
+|---|---|---|
+| Ana Demo | `ana@mentenanta.local` | 1, 2, 3 |
+| Bogdan Demo | `bogdan@mentenanta.local` | 4, 5, 6 |
+
+### New backend packages and settings
+
+New packages: `bcryptjs` and `jsonwebtoken`.
+
+`backend/.env.example` has two new settings:
+
+```env
+JWT_SECRET=schimba-ma-cu-un-secret-lung-si-aleator-minim-32-caractere
+JWT_EXPIRES_IN=2h
+```
+
+The example secret is public, so a real secret is generated for `backend/.env`:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
+```
+
+`backend/src/server.js` refuses to start if `JWT_SECRET` is missing or shorter than 32 characters.
+
+### Authentication routes
+
+| Method | Endpoint | Body | Response |
+|---|---|---|---|
+| POST | `/auth/register` | `nume`, `email`, `parola` | 201 `{ token, user }`, 400 invalid data, 409 email already used |
+| POST | `/auth/login` | `email`, `parola` | 200 `{ token, user }`, 401 wrong email or password |
+| GET | `/auth/me` | none, token in header | 200 current user, 401 invalid token |
+
+`backend/src/routes/auth.js`:
+
+- hashes the password with bcrypt (cost 10) before saving it;
+- never sends the password hash back to the client;
+- returns the same message for an unknown email and a wrong password, so nobody can find out which accounts exist;
+- turns a duplicate email (`ER_DUP_ENTRY`) into HTTP 409.
+
+### Protected routes
+
+`backend/src/middleware/auth.js` exports `requireAuth`.
+
+It reads the header `Authorization: Bearer <token>`, verifies the signature with `JWT_SECRET` and sets `req.user`.
+
+Without a valid token it answers HTTP 401.
+
+In `backend/src/app.js`:
+
+```js
+app.use("/auth", authRouter);
+app.use("/operatiuni", requireAuth, operatiuniRouter);
+app.use("/categorii", categoriiRouter);
+```
+
+`/categorii` stays public, because the category list is the same for everyone.
+
+### Data ownership
+
+In `backend/src/routes/operatiuni.js`, `DEMO_USER_ID` was replaced by `req.user.id` everywhere: list, read by id, insert, update and delete.
+
+Every query filters with `AND user_id = ?` and the id from the token.
+
+An operation of another user returns HTTP 404, not 403, so its existence is not confirmed.
+
+A `user_id` sent by the client is ignored, because `valideazaOperatiune` keeps only known fields.
+
+### Testing with curl
+
+From any folder, with the backend running:
+
+```bash
+TOKEN=$(curl -s -X POST localhost:3001/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"ana@mentenanta.local","parola":"parola123"}' \
+  | node -pe "JSON.parse(require('fs').readFileSync(0)).token")
+
+curl -s -w ' -> %{http_code}\n' localhost:3001/operatiuni
+curl -s -w ' -> %{http_code}\n' -H "Authorization: Bearer $TOKEN" localhost:3001/operatiuni
+curl -s -w ' -> %{http_code}\n' -H "Authorization: Bearer $TOKEN" localhost:3001/operatiuni/4
+curl -s -w ' -> %{http_code}\n' -X DELETE -H "Authorization: Bearer $TOKEN" localhost:3001/operatiuni/4
+```
+
+Expected: 401 without token, Ana's three operations with the token, 404 for operation 4, which belongs to Bogdan.
+
+### Frontend changes
+
+| File | Change |
+|---|---|
+| `src/api.js` | Saves the token, sends it automatically, logs out on 401, new `login`, `register`, `fetchMe` |
+| `src/auth/context.js` | The authentication context |
+| `src/auth/AuthContext.jsx` | `AuthProvider`: current user, login, register, logout, session check with `/auth/me` |
+| `src/auth/useAuth.js` | The `useAuth` hook |
+| `src/auth/ProtectedRoute.jsx` | Redirects visitors without an account to `/login` and remembers the requested page |
+| `src/pages/LoginPage.jsx` | Login form |
+| `src/pages/RegisterPage.jsx` | Register form with password confirmation |
+| `src/pages/AuthForm.module.css` | Styles for both forms |
+| `src/main.jsx` | `AuthProvider` around the application |
+| `src/App.jsx` | Public and private routes |
+| `src/components/Layout.jsx` | User name and logout button, or login and register links |
+| `src/components/Layout.module.css` | Styles for the user name and logout button |
+
+`useAuth` is in its own file, so `AuthContext.jsx` exports only a component and passes the `react-refresh/only-export-components` lint rule.
+
+| Route | Access |
+|---|---|
+| `/login`, `/register`, `/despre` | Public |
+| `/`, `/operatiuni/:id` | Private, only for logged in users |
+
+The token is stored in `localStorage` for simplicity. Any script running in the page could read it; production applications usually prefer `httpOnly` cookies.
+
+New `data-testid` attributes:
+
+| data-testid | Purpose |
+|---|---|
+| `login-email`, `login-password`, `login-submit` | Login form |
+| `login-error` | Login error message |
+| `register-name`, `register-email`, `register-password`, `register-confirm`, `register-submit`, `register-error` | Register form |
+| `user-name` | Current user name in the header |
+| `logout` | Logout button |
+
+All selectors from Stages 7, 8 and 10 are preserved.
+
+### Browser test
+
+1. Open `http://localhost:5173/operatiuni/1` without an account: the app redirects to `/login`.
+2. Log in with a wrong password: the message does not say what was wrong.
+3. Log in as Ana: the app opens `/operatiuni/1`, the page requested before.
+4. Refresh the page: the session is kept.
+5. Click **Ieșire**, then log in as Bogdan: a different list appears.
+6. As Bogdan, open `/operatiuni/1`: the operation is reported as nonexistent.
+
 ## Status
 
 - [x] Stage 1: static mockup
@@ -963,7 +1111,8 @@ Expected: the text is saved as a normal operation name, with code `201`, and the
 - [x] Stage 8: routing and detail page
 - [x] Stage 9: own backend with Express
 - [x] Stage 10: MariaDB and full CRUD
-- [ ] Stage 11: authentication with JWT
+- [x] Stage 11: authentication with JWT
+- [ ] Stage 12: Docker Compose
 
 ## Stage 1 checklist
 

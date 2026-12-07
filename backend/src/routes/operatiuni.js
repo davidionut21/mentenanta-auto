@@ -7,8 +7,6 @@ import {
 
 const router = Router();
 
-const DEMO_USER_ID = 1;
-
 const SELECT_OPERATIUNE = `
     SELECT o.id, o.operation, o.description, o.completed, o.type,
            o.categorie_id, c.nume AS categorie_nume, o.created_at
@@ -40,7 +38,7 @@ async function loadOperatiune(req, res) {
         return null;
     }
 
-    const operatiune = await getOperatiune(id, DEMO_USER_ID);
+    const operatiune = await getOperatiune(id, req.user.id);
 
     if (!operatiune) {
         res.status(404).json({
@@ -58,7 +56,7 @@ router.get("/", async (req, res) => {
         `${SELECT_OPERATIUNE}
          WHERE o.user_id = ?
          ORDER BY o.completed ASC, o.created_at DESC, o.id DESC`,
-        [DEMO_USER_ID]
+        [req.user.id]
     );
 
     res.status(200).json(rows.map(mapOperatiune));
@@ -86,7 +84,7 @@ router.post("/", async (req, res) => {
             (user_id, categorie_id, operation, description, completed, type)
          VALUES (?, ?, ?, ?, ?, ?)`,
         [
-            DEMO_USER_ID,
+            req.user.id,
             date.categorie_id,
             date.operation,
             date.description,
@@ -96,7 +94,7 @@ router.post("/", async (req, res) => {
     );
 
     res.status(201).json(
-        await getOperatiune(result.insertId, DEMO_USER_ID)
+        await getOperatiune(result.insertId, req.user.id)
     );
 });
 
@@ -128,11 +126,11 @@ router.patch("/:id", async (req, res) => {
 
     await pool.query(
         `UPDATE operatiuni SET ${set} WHERE id = ? AND user_id = ?`,
-        [...coloane.map((col) => date[col]), operatiune.id, DEMO_USER_ID]
+        [...coloane.map((col) => date[col]), operatiune.id, req.user.id]
     );
 
     res.status(200).json(
-        await getOperatiune(operatiune.id, DEMO_USER_ID)
+        await getOperatiune(operatiune.id, req.user.id)
     );
 });
 
@@ -143,7 +141,7 @@ router.delete("/:id", async (req, res) => {
 
     await pool.query(
         "DELETE FROM operatiuni WHERE id = ? AND user_id = ?",
-        [operatiune.id, DEMO_USER_ID]
+        [operatiune.id, req.user.id]
     );
 
     res.status(204).end();

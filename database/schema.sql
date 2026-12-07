@@ -44,8 +44,11 @@ INSERT INTO categorii (id, nume) VALUES
   (3, 'Anvelope'),
   (4, 'Sistem electric');
 
-INSERT INTO users (id, nume, email, parola_hash)
-VALUES (1, 'Utilizator Demo', 'demo@mentenanta.local', 'not-set-until-s11');
+INSERT INTO users (id, nume, email, parola_hash) VALUES
+  (1, 'Ana Demo', 'ana@mentenanta.local',
+   '$2b$10$InCHD3PsQ4rFM2h0a21B0.MuYdDo3phs4/rWRB9EYyWq1FulOD8EW'),
+  (2, 'Bogdan Demo', 'bogdan@mentenanta.local',
+   '$2b$10$InCHD3PsQ4rFM2h0a21B0.MuYdDo3phs4/rWRB9EYyWq1FulOD8EW');
 
 INSERT INTO operatiuni (user_id, categorie_id, operation, description, completed, type) VALUES
   (1, 1, 'Schimb ulei motor',
@@ -54,9 +57,9 @@ INSERT INTO operatiuni (user_id, categorie_id, operation, description, completed
      'Înlocuirea plăcuțelor de frână de pe puntea din față.', FALSE, 'repair'),
   (1, 3, 'Verificare presiune anvelope',
      'Verificarea presiunii anvelopelor și corectarea valorilor, dacă este cazul.', FALSE, 'inspection'),
-  (1, 1, 'Schimb filtru de aer',
+  (2, 1, 'Schimb filtru de aer',
      'Înlocuirea filtrului de aer al motorului.', FALSE, 'maintenance'),
-  (1, 4, 'Verificare sistem electric',
+  (2, 4, 'Verificare sistem electric',
      'Controlul conexiunilor și al principalelor componente electrice.', TRUE, 'inspection'),
-  (1, NULL, 'Spălare și curățare interior',
+  (2, NULL, 'Spălare și curățare interior',
      NULL, FALSE, 'maintenance');

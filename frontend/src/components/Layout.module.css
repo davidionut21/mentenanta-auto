@@ -108,6 +108,37 @@
     background: rgba(255, 122, 0, .18);
 }
 
+.actions {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    flex-wrap: wrap;
+}
+
+.user {
+    padding: 0 4px;
+    color: #fff;
+    font-size: .8rem;
+    font-weight: 800;
+}
+
+.logout {
+    padding: 8px 13px;
+    border: 1px solid rgba(255, 255, 255, .28);
+    border-radius: 7px;
+    background: transparent;
+    color: #fff;
+    font: inherit;
+    font-size: .72rem;
+    font-weight: 750;
+    cursor: pointer;
+}
+
+.logout:hover {
+    border-color: var(--red);
+    background: rgba(207, 63, 69, .25);
+}
+
 .brand {
     display: flex;
     align-items: center;
