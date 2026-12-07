@@ -1,7 +1,7 @@
-
 import express from "express";
 import cors from "cors";
 import operatiuniRouter from "./routes/operatiuni.js";
+import categoriiRouter from "./routes/categorii.js";
 
 const app = express();
 
@@ -23,6 +23,7 @@ app.get("/health", (req, res) => {
 });
 
 app.use("/operatiuni", operatiuniRouter);
+app.use("/categorii", categoriiRouter);
 
 app.use((req, res) => {
     res.status(404).json({
@@ -31,7 +32,11 @@ app.use((req, res) => {
 });
 
 app.use((err, req, res, next) => {
-    console.error(err);
+    if (err.code === "ER_NO_REFERENCED_ROW_2") {
+        return res.status(400).json({
+            error: "Categoria nu există."
+        });
+    }
 
     const status =
         Number.isInteger(err.status) &&
@@ -39,6 +44,10 @@ app.use((err, req, res, next) => {
         err.status < 600
             ? err.status
             : 500;
+
+    if (status === 500) {
+        console.error(err);
+    }
 
     res.status(status).json({
         error:

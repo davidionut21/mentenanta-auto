@@ -1,4 +1,3 @@
-
 export const API_URL =
     import.meta.env.VITE_API_URL ?? "http://localhost:3001";
 
@@ -58,4 +57,8 @@ export function deleteOperatiune(id) {
     return request(`/operatiuni/${id}`, {
         method: "DELETE"
     });
+}
+
+export function fetchCategorii() {
+    return request("/categorii");
 }

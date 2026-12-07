@@ -1,4 +1,3 @@
-
 import styles from "./PaginaInfo.module.css";
 
 export default function DesprePage() {
@@ -14,13 +13,13 @@ export default function DesprePage() {
             </p>
 
             <p>
-                Permite adăugarea operațiunilor, schimbarea stării
-                și ștergerea lor, cu salvare prin API-ul REST.
+                Permite adăugarea, modificarea, schimbarea stării
+                și ștergerea operațiunilor, cu salvare într-o bază de date.
             </p>
 
             <p>
                 Tehnologii: HTML, CSS, JavaScript, React, Vite,
-                React Router și json-server.
+                React Router, Node.js, Express și MariaDB (Docker).
             </p>
         </section>
     );

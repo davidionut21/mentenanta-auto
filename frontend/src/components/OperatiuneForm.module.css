@@ -1,7 +1,6 @@
-
 .form {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 180px auto;
+    grid-template-columns: minmax(0, 1fr) 170px 170px auto;
     align-items: end;
     gap: 12px;
     padding: 18px;
@@ -21,7 +20,8 @@
 }
 
 .form input,
-.form select {
+.form select,
+.form textarea {
     width: 100%;
     min-width: 0;
     padding: 11px;
@@ -61,6 +61,27 @@
 .form .error {
     grid-column: 1 / -1;
     margin: 0;
+}
+
+.form textarea {
+    resize: vertical;
+}
+
+.vertical {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+}
+
+.form .checkbox {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+}
+
+.form .checkbox input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--accent);
 }
 
 @media (max-width: 1050px) {

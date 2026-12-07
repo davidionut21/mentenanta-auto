@@ -1,4 +1,3 @@
-
 .card {
     display: grid;
     grid-template-columns: 77px minmax(0, 1fr);
@@ -113,6 +112,17 @@
 .inspection {
     color: #187949;
     background: var(--green-soft);
+}
+
+.categorie {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 3px 8px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--text-secondary);
+    font-size: .66rem;
+    font-weight: 750;
 }
 
 .actions {

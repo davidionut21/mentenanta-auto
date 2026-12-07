@@ -1,5 +1,5 @@
-
 import { Router } from "express";
+import { pool } from "../db.js";
 import {
     parseId,
     valideazaOperatiune
@@ -7,55 +7,29 @@ import {
 
 const router = Router();
 
-// Etapa 9: datele sunt păstrate temporar în memorie.
-// În Etapa 10 vor fi mutate într-o bază de date MariaDB.
+const DEMO_USER_ID = 1;
 
-let operatiuni = [
-    {
-        id: 1,
-        operation: "Schimb ulei motor",
-        completed: true,
-        type: "maintenance",
-        description:
-            "Înlocuirea uleiului de motor pentru întreținerea periodică."
-    },
-    {
-        id: 2,
-        operation: "Schimb plăcuțe frână față",
-        completed: false,
-        type: "repair",
-        description:
-            "Înlocuirea plăcuțelor de frână de pe puntea din față."
-    },
-    {
-        id: 3,
-        operation: "Verificare presiune anvelope",
-        completed: false,
-        type: "inspection",
-        description:
-            "Verificarea presiunii anvelopelor și corectarea valorilor, dacă este cazul."
-    },
-    {
-        id: 4,
-        operation: "Schimb filtru de aer",
-        completed: false,
-        type: "maintenance",
-        description:
-            "Înlocuirea filtrului de aer al motorului."
-    },
-    {
-        id: 5,
-        operation: "Verificare sistem electric",
-        completed: true,
-        type: "inspection",
-        description:
-            "Controlul conexiunilor și al principalelor componente electrice."
-    }
-];
+const SELECT_OPERATIUNE = `
+    SELECT o.id, o.operation, o.description, o.completed, o.type,
+           o.categorie_id, c.nume AS categorie_nume, o.created_at
+    FROM operatiuni o
+    LEFT JOIN categorii c ON c.id = o.categorie_id
+`;
 
-let nextId = 6;
+function mapOperatiune(row) {
+    return { ...row, completed: Boolean(row.completed) };
+}
 
-function gasesteIndex(req, res) {
+async function getOperatiune(id, userId) {
+    const [rows] = await pool.query(
+        `${SELECT_OPERATIUNE} WHERE o.id = ? AND o.user_id = ?`,
+        [id, userId]
+    );
+
+    return rows.length ? mapOperatiune(rows[0]) : null;
+}
+
+async function loadOperatiune(req, res) {
     const id = parseId(req.params.id);
 
     if (id === null) {
@@ -63,38 +37,42 @@ function gasesteIndex(req, res) {
             error: "ID-ul operațiunii este invalid."
         });
 
-        return -1;
+        return null;
     }
 
-    const index = operatiuni.findIndex(
-        (operatiune) => operatiune.id === id
-    );
+    const operatiune = await getOperatiune(id, DEMO_USER_ID);
 
-    if (index === -1) {
+    if (!operatiune) {
         res.status(404).json({
             error: "Operațiunea nu există."
         });
+
+        return null;
     }
 
-    return index;
+    return operatiune;
 }
 
-// GET /operatiuni
-router.get("/", (req, res) => {
-    res.status(200).json(operatiuni);
+router.get("/", async (req, res) => {
+    const [rows] = await pool.query(
+        `${SELECT_OPERATIUNE}
+         WHERE o.user_id = ?
+         ORDER BY o.completed ASC, o.created_at DESC, o.id DESC`,
+        [DEMO_USER_ID]
+    );
+
+    res.status(200).json(rows.map(mapOperatiune));
 });
 
-// GET /operatiuni/:id
-router.get("/:id", (req, res) => {
-    const index = gasesteIndex(req, res);
+router.get("/:id", async (req, res) => {
+    const operatiune = await loadOperatiune(req, res);
 
-    if (index === -1) return;
-
-    res.status(200).json(operatiuni[index]);
+    if (operatiune) {
+        res.status(200).json(operatiune);
+    }
 });
 
-// POST /operatiuni
-router.post("/", (req, res) => {
+router.post("/", async (req, res) => {
     const { erori, date } = valideazaOperatiune(req.body ?? {});
 
     if (erori.length > 0) {
@@ -103,21 +81,29 @@ router.post("/", (req, res) => {
         });
     }
 
-    const operatiuneNoua = {
-        id: nextId++,
-        ...date
-    };
+    const [result] = await pool.query(
+        `INSERT INTO operatiuni
+            (user_id, categorie_id, operation, description, completed, type)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+            DEMO_USER_ID,
+            date.categorie_id,
+            date.operation,
+            date.description,
+            date.completed,
+            date.type
+        ]
+    );
 
-    operatiuni.push(operatiuneNoua);
-
-    return res.status(201).json(operatiuneNoua);
+    res.status(201).json(
+        await getOperatiune(result.insertId, DEMO_USER_ID)
+    );
 });
 
-// PATCH /operatiuni/:id
-router.patch("/:id", (req, res) => {
-    const index = gasesteIndex(req, res);
+router.patch("/:id", async (req, res) => {
+    const operatiune = await loadOperatiune(req, res);
 
-    if (index === -1) return;
+    if (!operatiune) return;
 
     const { erori, date } = valideazaOperatiune(
         req.body ?? {},
@@ -130,23 +116,37 @@ router.patch("/:id", (req, res) => {
         });
     }
 
-    operatiuni[index] = {
-        ...operatiuni[index],
-        ...date
-    };
+    const coloane = Object.keys(date);
 
-    return res.status(200).json(operatiuni[index]);
+    if (coloane.length === 0) {
+        return res.status(400).json({
+            error: "Nu există nimic de actualizat."
+        });
+    }
+
+    const set = coloane.map((col) => `${col} = ?`).join(", ");
+
+    await pool.query(
+        `UPDATE operatiuni SET ${set} WHERE id = ? AND user_id = ?`,
+        [...coloane.map((col) => date[col]), operatiune.id, DEMO_USER_ID]
+    );
+
+    res.status(200).json(
+        await getOperatiune(operatiune.id, DEMO_USER_ID)
+    );
 });
 
-// DELETE /operatiuni/:id
-router.delete("/:id", (req, res) => {
-    const index = gasesteIndex(req, res);
+router.delete("/:id", async (req, res) => {
+    const operatiune = await loadOperatiune(req, res);
 
-    if (index === -1) return;
+    if (!operatiune) return;
 
-    operatiuni.splice(index, 1);
+    await pool.query(
+        "DELETE FROM operatiuni WHERE id = ? AND user_id = ?",
+        [operatiune.id, DEMO_USER_ID]
+    );
 
-    return res.status(204).end();
+    res.status(204).end();
 });
 
 export default router;

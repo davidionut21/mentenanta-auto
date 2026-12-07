@@ -1,9 +1,10 @@
-
 {
   "resource": "operatiuni",
   "title": "operation",
   "done": "completed",
   "sample": {
-    "type": "repair"
-  }
+    "type": "repair",
+    "categorie_id": 1
+  },
+  "categories": "categorii"
 }

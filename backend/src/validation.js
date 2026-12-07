@@ -1,4 +1,3 @@
-
 export const TIPURI = ["maintenance", "repair", "inspection"];
 
 const NUME_MAX = 100;
@@ -57,15 +56,27 @@ export function valideazaOperatiune(body, { partial = false } = {}) {
         date.completed = false;
     }
 
-    if (body.description !== undefined) {
-        if (typeof body.description !== "string") {
+    if (!partial || body.description !== undefined) {
+        const d = body.description ?? null;
+
+        if (d !== null && typeof d !== "string") {
             erori.push("Descrierea trebuie să fie text.");
-        } else if (body.description.trim().length > DESCRIERE_MAX) {
+        } else if (d !== null && d.trim().length > DESCRIERE_MAX) {
             erori.push(
                 `Descrierea poate avea maximum ${DESCRIERE_MAX} de caractere.`
             );
         } else {
-            date.description = body.description.trim();
+            date.description = d === null ? null : d.trim();
+        }
+    }
+
+    if (!partial || body.categorie_id !== undefined) {
+        const c = body.categorie_id ?? null;
+
+        if (c !== null && (!Number.isInteger(c) || c <= 0)) {
+            erori.push("categorie_id trebuie să fie un id valid sau null.");
+        } else {
+            date.categorie_id = c;
         }
     }
 

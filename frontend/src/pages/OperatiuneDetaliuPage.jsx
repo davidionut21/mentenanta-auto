@@ -1,21 +1,32 @@
-
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { fetchOperatiune } from "../api.js";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import OperatiuneForm from "../components/OperatiuneForm.jsx";
+import {
+    deleteOperatiune,
+    fetchCategorii,
+    fetchOperatiune,
+    updateOperatiune
+} from "../api.js";
 import { ETICHETE_TIP } from "../constants.js";
 import styles from "./OperatiuneDetaliuPage.module.css";
 
 function Detaliu({ id }) {
+    const navigate = useNavigate();
     const [operatiune, setOperatiune] = useState(null);
+    const [categorii, setCategorii] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
+    const [editare, setEditare] = useState(false);
 
     useEffect(() => {
         let ignore = false;
 
-        fetchOperatiune(id)
-            .then((data) => {
-                if (!ignore) setOperatiune(data);
+        Promise.all([fetchOperatiune(id), fetchCategorii()])
+            .then(([dateOperatiune, dateCategorii]) => {
+                if (!ignore) {
+                    setOperatiune(dateOperatiune);
+                    setCategorii(dateCategorii);
+                }
             })
             .catch((err) => {
                 if (!ignore) setError(err.message);
@@ -29,6 +40,28 @@ function Detaliu({ id }) {
         };
     }, [id]);
 
+    async function handleSave(modificari) {
+        const actualizata = await updateOperatiune(
+            operatiune.id,
+            modificari
+        );
+
+        setOperatiune(actualizata);
+        setError(null);
+        setEditare(false);
+    }
+
+    async function handleDelete() {
+        if (!window.confirm(`Ștergi „${operatiune.operation}”?`)) return;
+
+        try {
+            await deleteOperatiune(operatiune.id);
+            navigate("/");
+        } catch (err) {
+            setError(err.message);
+        }
+    }
+
     if (loading) {
         return (
             <p className="info" data-testid="loading">
@@ -37,7 +70,7 @@ function Detaliu({ id }) {
         );
     }
 
-    if (error || !operatiune) {
+    if (!operatiune) {
         return (
             <section className={styles.detail}>
                 <p className="error" data-testid="error">
@@ -62,35 +95,95 @@ function Detaliu({ id }) {
                 FIȘĂ OPERAȚIUNE #{operatiune.id}
             </p>
 
-            <h2
-                className={operatiune.completed ? styles.done : undefined}
-                data-testid="detail-title"
-            >
-                {operatiune.operation}
-            </h2>
+            {editare ? (
+                <>
+                    <h2>Editează operațiunea</h2>
 
-            <dl className={styles.fields}>
-                <dt>Categorie</dt>
-                <dd>
-                    {ETICHETE_TIP[operatiune.type] ?? operatiune.type}
-                </dd>
+                    <OperatiuneForm
+                        categorii={categorii}
+                        initial={operatiune}
+                        onSubmit={handleSave}
+                        submitLabel="Salvează"
+                        editare
+                    />
 
-                <dt>Stare</dt>
-                <dd>
-                    {operatiune.completed
-                        ? "Efectuată"
-                        : "În așteptare"}
-                </dd>
+                    <button
+                        type="button"
+                        className={styles.cancel}
+                        onClick={() => setEditare(false)}
+                    >
+                        Renunță
+                    </button>
+                </>
+            ) : (
+                <>
+                    <h2
+                        className={operatiune.completed ? styles.done : undefined}
+                        data-testid="detail-title"
+                    >
+                        {operatiune.operation}
+                    </h2>
 
-                <dt>Identificator</dt>
-                <dd>{operatiune.id}</dd>
+                    <dl className={styles.fields}>
+                        <dt>Tip</dt>
+                        <dd>
+                            {ETICHETE_TIP[operatiune.type] ?? operatiune.type}
+                        </dd>
 
-                <dt>Detalii</dt>
-                <dd>
-                    {operatiune.description ||
-                        "Nu există observații suplimentare."}
-                </dd>
-            </dl>
+                        <dt>Categorie</dt>
+                        <dd>
+                            {operatiune.categorie_nume ?? "Fără categorie"}
+                        </dd>
+
+                        <dt>Stare</dt>
+                        <dd>
+                            {operatiune.completed
+                                ? "Efectuată"
+                                : "În așteptare"}
+                        </dd>
+
+                        <dt>Identificator</dt>
+                        <dd>{operatiune.id}</dd>
+
+                        <dt>Înregistrată la</dt>
+                        <dd>
+                            {new Date(operatiune.created_at).toLocaleString("ro-RO")}
+                        </dd>
+
+                        <dt>Detalii</dt>
+                        <dd>
+                            {operatiune.description ||
+                                "Nu există observații suplimentare."}
+                        </dd>
+                    </dl>
+
+                    {error && (
+                        <p className="error" data-testid="error">
+                            {error}
+                        </p>
+                    )}
+
+                    <div className={styles.actions}>
+                        <button
+                            type="button"
+                            className={styles.editButton}
+                            onClick={() => setEditare(true)}
+                            data-testid="detail-edit"
+                        >
+                            Editează
+                        </button>
+
+                        <button
+                            type="button"
+                            className={styles.deleteButton}
+                            onClick={handleDelete}
+                            data-testid="detail-delete"
+                        >
+                            Șterge
+                        </button>
+                    </div>
+                </>
+            )}
         </section>
     );
 }

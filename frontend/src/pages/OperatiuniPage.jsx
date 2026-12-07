@@ -1,8 +1,8 @@
-
 import { useEffect, useState } from "react";
 import {
     createOperatiune,
     deleteOperatiune,
+    fetchCategorii,
     fetchOperatiuni,
     updateOperatiune
 } from "../api.js";
@@ -12,6 +12,7 @@ import styles from "./OperatiuniPage.module.css";
 
 export default function OperatiuniPage() {
     const [operatiuni, setOperatiuni] = useState([]);
+    const [categorii, setCategorii] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
 
@@ -20,8 +21,15 @@ export default function OperatiuniPage() {
 
         async function load() {
             try {
-                const data = await fetchOperatiuni();
-                if (!ignore) setOperatiuni(data);
+                const [dateOperatiuni, dateCategorii] = await Promise.all([
+                    fetchOperatiuni(),
+                    fetchCategorii()
+                ]);
+
+                if (!ignore) {
+                    setOperatiuni(dateOperatiuni);
+                    setCategorii(dateCategorii);
+                }
             } catch (err) {
                 if (!ignore) setError(err.message);
             } finally {
@@ -38,7 +46,7 @@ export default function OperatiuniPage() {
 
     async function handleAdd(operatiune) {
         const creata = await createOperatiune(operatiune);
-        setOperatiuni((prev) => [...prev, creata]);
+        setOperatiuni((prev) => [creata, ...prev]);
     }
 
     async function handleToggle(id) {
@@ -161,7 +169,10 @@ export default function OperatiuniPage() {
                         </span>
                     </div>
 
-                    <OperatiuneForm onAdd={handleAdd} />
+                    <OperatiuneForm
+                        categorii={categorii}
+                        onSubmit={handleAdd}
+                    />
 
                     {loading && (
                         <p className="info" data-testid="loading">
@@ -172,7 +183,7 @@ export default function OperatiuniPage() {
                     {error && (
                         <p className="error" data-testid="error">
                             Nu am putut finaliza cererea: {error}.
-                            Verifică <code>npm run api</code>.
+                            Verifică dacă backend-ul și baza de date rulează.
                         </p>
                     )}
 

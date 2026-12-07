@@ -4,7 +4,7 @@
 The application manages the maintenance history of a vehicle.
 It allows users to keep track of completed and pending maintenance operations.
 
-The project is built with React, Vite, React Router and CSS Modules on the frontend, and Node.js with Express on the backend.
+The project is built with React, Vite, React Router and CSS Modules on the frontend, Node.js with Express on the backend, and MariaDB (running in Docker) for data storage.
 
 ## Data model
 
@@ -15,8 +15,9 @@ The project is built with React, Vite, React Router and CSS Modules on the front
 | completed | boolean | Completed or pending, default false |
 | type | fixed values | Maintenance, Repair, Inspection |
 | description | text | Optional, maximum 500 characters |
-| category | relation | Engine, Brakes, Tires, Electrical (planned) |
-| user | relation | The owner of the item (planned) |
+| categorie_id | relation | Optional link to `categorii` (Motor, Frâne, Anvelope, Sistem electric) |
+| user_id | relation | The owner of the item (demo user until Stage 11) |
+| created_at | date | Set by the database |
 
 Allowed values for `type`:
 
@@ -24,24 +25,47 @@ Allowed values for `type`:
 - `repair`
 - `inspection`
 
-The initial sample data contains five operations:
+The initial sample data contains six operations:
 
-1. Engine oil change, completed, Maintenance
-2. Front brake pad replacement, pending, Repair
-3. Tire pressure check, pending, Inspection
-4. Air filter change, pending, Maintenance
-5. Electrical system check, completed, Inspection
+1. Engine oil change, completed, Maintenance, Motor
+2. Front brake pad replacement, pending, Repair, Frâne
+3. Tire pressure check, pending, Inspection, Anvelope
+4. Air filter change, pending, Maintenance, Motor
+5. Electrical system check, completed, Inspection, Sistem electric
+6. Interior cleaning, pending, Maintenance, no category
 
-The data is currently initialized inside `backend/src/routes/operatiuni.js`.
+From Stage 10 the data is stored in MariaDB and initialized by `database/schema.sql`.
 
 ## How to run
 
-From Stage 9 onward, the application consists of two separate projects:
+From Stage 10 onward, the application consists of three parts:
 
+- the MariaDB database, started with Docker Compose on port 3306;
 - `backend/` - the Express REST API on port 3001;
 - `frontend/` - the React application on port 5173.
 
 The old json-server has been removed.
+
+### Step 0: database (Docker Desktop must be running)
+
+From the repository root:
+
+```bash
+cp .env.example .env
+docker compose up -d
+docker compose ps
+```
+
+Wait until the `db` service is `healthy`.
+
+Then create the backend configuration:
+
+```bash
+cd backend
+cp .env.example .env
+```
+
+`DB_USER`, `DB_PASSWORD`, `DB_NAME` and `DB_PORT` must have the same values in `.env` (root) and `backend/.env`.
 
 ### Install dependencies
 
@@ -120,9 +144,14 @@ The file `backend/.env.example` documents the following settings:
 ```env
 PORT=3001
 CORS_ORIGIN=http://localhost:5173
+DB_HOST=localhost
+DB_PORT=3306
+DB_USER=mentenanta
+DB_PASSWORD=mentenanta_schimba_ma
+DB_NAME=mentenanta
 ```
 
-The current application uses these values as defaults.
+The backend reads `backend/.env` through `dotenv`, so it must be started from `backend/`.
 
 The `PORT` and `CORS_ORIGIN` environment variables can also be supplied when starting the Node.js process.
 
@@ -164,6 +193,7 @@ The backend uses its own `package.json` and `package-lock.json`.
 | Tool | Used for |
 |---|---|
 | ChatGPT | Project theme definition, README structure, implementation guidance through Stage 9, React components, state management, API integration, forms, validation, CRUD operations, React Router, CSS Modules, Express backend, server-side validation, error handling and CORS |
+| Claude | Stage 10: MariaDB schema, Docker Compose, database connection pool, parameterized queries, JOIN, reusable form and editing on the detail page |
 
 Details per stage are documented in the `ai-log/` folder.
 
@@ -780,6 +810,147 @@ All operations are stored in memory and reset when the backend process restarts.
 
 Stage 10 will replace the in-memory array with persistent MariaDB storage.
 
+## Stage 10: MariaDB and full CRUD
+
+Stage 10 moves the data from the server memory into a MariaDB relational database running in a Docker container.
+
+Data is no longer lost when the backend restarts.
+
+The application also receives the missing CRUD operation: editing, from the detail page.
+
+### Starting the database
+
+MariaDB runs in Docker. Nothing has to be installed locally except Docker Desktop.
+
+From the repository root:
+
+```bash
+cp .env.example .env
+docker compose up -d
+```
+
+| Command | What it does |
+|---|---|
+| `docker compose up -d` | Starts the database in the background |
+| `docker compose ps` | Shows whether it is running and `healthy` |
+| `docker compose logs -f db` | Follows the database server log |
+| `docker compose down` | Stops the container and keeps the data |
+| `docker compose down -v` | Stops it and deletes the data; `schema.sql` runs again on the next start |
+
+`docker-compose.yml` uses the fixed image `mariadb:11.4`, a named volume `db_data` for persistent data and a healthcheck.
+
+The `MARIADB_*` variables create the database and a dedicated application user `mentenanta` on first start. The application never connects as `root`.
+
+Passwords are stored in `.env` files, which are ignored by Git. Only `.env.example` and `backend/.env.example` are published.
+
+### Database schema
+
+`database/schema.sql` is mounted in `/docker-entrypoint-initdb.d` and runs automatically on the first start, while the volume is empty.
+
+| Table | Purpose |
+|---|---|
+| `users` | Application users (one demo user until Stage 11) |
+| `categorii` | Vehicle systems: Motor, Frâne, Anvelope, Sistem electric |
+| `operatiuni` | Maintenance operations |
+
+The `operatiuni` table uses:
+
+- `type ENUM('maintenance', 'repair', 'inspection')`, the same values as `backend/src/validation.js` and `frontend/src/constants.js`;
+- `completed BOOLEAN`, returned by MariaDB as `0` or `1` and converted to `true` / `false` by the backend;
+- a foreign key to `users` with `ON DELETE CASCADE`;
+- a foreign key to `categorii` with `ON DELETE SET NULL`.
+
+The first executable line is `SET NAMES utf8mb4;`, so Romanian diacritics are stored correctly.
+
+Check the data directly in the container (the password is `DB_PASSWORD` from `.env`):
+
+```bash
+docker compose exec db mariadb -u mentenanta -p mentenanta -t -e "SELECT o.id, o.operation, o.completed, o.type, c.nume AS categorie_nume FROM operatiuni o LEFT JOIN categorii c ON c.id = o.categorie_id"
+```
+
+### Backend connection
+
+New packages: `mysql2` and `dotenv`.
+
+`backend/src/db.js` creates a connection pool with `mysql2/promise`.
+
+`backend/src/server.js` loads `backend/.env`, runs `SELECT 1` and stops with a clear message if the database is not reachable.
+
+### Routes on the database
+
+| Method | Endpoint | Functionality |
+|---|---|---|
+| GET | `/operatiuni` | All operations, with category name (JOIN) |
+| GET | `/operatiuni/:id` | One operation |
+| POST | `/operatiuni` | Inserts an operation |
+| PATCH | `/operatiuni/:id` | Updates the fields sent |
+| DELETE | `/operatiuni/:id` | Deletes an operation |
+| GET | `/categorii` | Category list for the form |
+
+All queries are parameterized with `?`. Client values never become part of the SQL text, which prevents SQL injection.
+
+A `LEFT JOIN` with `categorii` adds `categorie_nume` to every operation and keeps operations without a category.
+
+For PATCH, column names come only from the keys accepted by `valideazaOperatiune`; values remain parameters.
+
+An invalid `categorie_id` (foreign key error `ER_NO_REFERENCED_ROW_2`) returns HTTP 400 instead of 500.
+
+The list is ordered by the server: pending operations first, newest first.
+
+### Frontend changes
+
+| File | Change |
+|---|---|
+| `src/api.js` | New `fetchCategorii` function |
+| `src/components/OperatiuneForm.jsx` | Reusable for add and edit: initial values, category select, `onSubmit` |
+| `src/components/OperatiuneCard.jsx` | Shows the category name next to the type badge |
+| `src/pages/OperatiuniPage.jsx` | Loads operations and categories in parallel with `Promise.all` |
+| `src/pages/OperatiuneDetaliuPage.jsx` | Edit and delete on the detail page |
+| `*.module.css` | Styles for the category label, edit form and buttons |
+
+New `data-testid` attributes:
+
+| data-testid | Purpose |
+|---|---|
+| `form-categorie_id` | Category select |
+| `form-completed` | Completed checkbox (edit mode) |
+| `form-description` | Description field (edit mode) |
+| `item-categorie` | Category label on a card |
+| `detail-edit` | Edit button on the detail page |
+| `detail-delete` | Delete button on the detail page |
+
+All selectors from Stages 7 and 8 are preserved.
+
+`tw.json` now declares `categorie_id` in `sample` and the `categories` route.
+
+### Testing protections with curl
+
+Invalid category:
+
+```bash
+curl -s -w ' -> %{http_code}\n' -X POST http://localhost:3001/operatiuni \
+  -H "Content-Type: application/json" -d '{"operation":"Lab","categorie_id":99}'
+```
+
+Expected: `{"error":"Categoria nu există."} -> 400`
+
+SQL injection attempt:
+
+```bash
+curl -s -w ' -> %{http_code}\n' -X POST http://localhost:3001/operatiuni \
+  -H "Content-Type: application/json" -d "{\"operation\":\"x'); DROP TABLE operatiuni; --\"}"
+```
+
+Expected: the text is saved as a normal operation name, with code `201`, and the table still exists.
+
+### Persistence test
+
+1. Add an operation from the interface.
+2. Stop the backend with `Ctrl + C`, start it again and refresh: the operation is still there.
+3. Run `docker compose down`, then `docker compose up -d`: the data remains in the volume.
+4. Run `docker compose down -v`, then `docker compose up -d`: the database returns to the data from `schema.sql`.
+
+
 ## Status
 
 - [x] Stage 1: static mockup
@@ -791,7 +962,8 @@ Stage 10 will replace the in-memory array with persistent MariaDB storage.
 - [x] Stage 7: form and validation
 - [x] Stage 8: routing and detail page
 - [x] Stage 9: own backend with Express
-- [ ] Stage 10: MariaDB and full CRUD
+- [x] Stage 10: MariaDB and full CRUD
+- [ ] Stage 11: authentication with JWT
 
 ## Stage 1 checklist
 

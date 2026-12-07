@@ -1,4 +1,3 @@
-
 import { Link } from "react-router-dom";
 import { CODURI_TIP, ETICHETE_TIP } from "../constants.js";
 import styles from "./OperatiuneCard.module.css";
@@ -46,6 +45,15 @@ export default function OperatiuneCard({
                         >
                             {ETICHETE_TIP[operatiune.type]}
                         </span>
+
+                        {operatiune.categorie_nume && (
+                            <span
+                                className={styles.categorie}
+                                data-testid="item-categorie"
+                            >
+                                {operatiune.categorie_nume}
+                            </span>
+                        )}
                     </div>
                 </div>
 
