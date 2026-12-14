@@ -40,9 +40,24 @@ From Stage 10 the data is stored in MariaDB and initialized by `database/schema.
 
 ## How to run
 
+### Quick start with Docker (Stage 12)
+
+The whole application starts with one command. Only Docker Desktop is needed:
+
+```bash
+cp .env.example .env
+docker compose up --build
+```
+
+Open http://localhost:8080 and log in with `ana@mentenanta.local` / `parola123`.
+
+The steps below describe development mode, with `npm run dev`.
+
+### Development setup
+
 From Stage 10 onward, the application consists of three parts:
 
-- the MariaDB database, started with Docker Compose on port 3306;
+- the MariaDB database, started with Docker Compose (publish port 3306 for development, see Stage 12);
 - `backend/` - the Express REST API on port 3001;
 - `frontend/` - the React application on port 5173.
 
@@ -54,11 +69,11 @@ From the repository root:
 
 ```bash
 cp .env.example .env
-docker compose up -d
+docker compose up -d db
 docker compose ps
 ```
 
-Wait until the `db` service is `healthy`.
+`up -d db` starts only the database. Wait until the `db` service is `healthy`.
 
 Then create the backend configuration:
 
@@ -201,7 +216,7 @@ The backend uses its own `package.json` and `package-lock.json`.
 | Tool | Used for |
 |---|---|
 | ChatGPT | Project theme definition, README structure, implementation guidance through Stage 9, React components, state management, API integration, forms, validation, CRUD operations, React Router, CSS Modules, Express backend, server-side validation, error handling and CORS |
-| Claude | Stage 10: MariaDB schema, Docker Compose, database connection pool, parameterized queries, JOIN, reusable form and editing on the detail page; Stage 11: bcrypt passwords, JWT authentication, protected routes, data ownership, React authentication context and login/register pages |
+| Claude | Stage 12: Dockerfiles, nginx configuration, full Docker Compose stack and database connection retries; Stage 10: MariaDB schema, Docker Compose, database connection pool, parameterized queries, JOIN, reusable form and editing on the detail page; Stage 11: bcrypt passwords, JWT authentication, protected routes, data ownership, React authentication context and login/register pages |
 
 Details per stage are documented in the `ai-log/` folder.
 
@@ -1099,6 +1114,127 @@ All selectors from Stages 7, 8 and 10 are preserved.
 5. Click **Ieșire**, then log in as Bogdan: a different list appears.
 6. As Bogdan, open `/operatiuni/1`: the operation is reported as nonexistent.
 
+## Stage 12: Docker Compose
+
+The whole app runs with one command: nginx serves the built frontend, Node runs the API, MariaDB keeps the data.
+
+```bash
+cp .env.example .env
+docker compose up --build
+```
+
+App: http://localhost:8080 · API: http://localhost:3001
+
+Demo accounts: `ana@mentenanta.local` and `bogdan@mentenanta.local`, password `parola123`.
+
+Nothing else has to be installed except Docker Desktop: no Node and no MariaDB on the computer.
+
+### Services
+
+| Service | Container | Built from | Port on the computer |
+|---|---|---|---|
+| `db` | `mentenanta-db` | image `mariadb:11.4` | none, used only inside the compose network |
+| `backend` | `mentenanta-backend` | `backend/Dockerfile` | `3001` |
+| `frontend` | `mentenanta-frontend` | `frontend/Dockerfile` | `8080` |
+
+Inside the compose network the service name is the address: the backend connects to `db:3306`, not to `localhost`.
+
+The React code runs in the browser, not in a container, so `VITE_API_URL` is `http://localhost:3001`, the address seen from the computer.
+
+### Startup order
+
+- `db` has a healthcheck;
+- `backend` waits for `db` to be healthy (`depends_on` with `condition: service_healthy`);
+- `backend/src/server.js` also retries the database connection up to 10 times, 3 seconds apart, before giving up;
+- `frontend` starts after `backend`.
+
+### Backend image
+
+`backend/Dockerfile` uses `node:22-alpine`:
+
+- copies `package*.json` first and runs `npm ci --omit=dev`, so the dependency layer stays cached while `package.json` does not change;
+- copies only `src/`;
+- runs as the `node` user, not as `root`.
+
+`backend/.dockerignore` keeps `node_modules`, `.env` and `.git` out of the image.
+
+### Frontend image
+
+`frontend/Dockerfile` has two stages:
+
+1. `node:22-alpine` installs the packages and runs `npm run build`, with `VITE_API_URL` as a build argument, because Vite writes the value into the JavaScript files at build time;
+2. `nginx:1.27-alpine` serves only the built files from `dist/`.
+
+The final image contains no Node and no development tools.
+
+`frontend/nginx.conf` sends `index.html` for any unknown address (`try_files $uri $uri/ /index.html`), so refreshing `/operatiuni/1` shows the detail page instead of an nginx 404.
+
+`frontend/.dockerignore` keeps `node_modules`, `dist`, `.env` and `.git` out of the build.
+
+### Configuration
+
+The root `.env.example` contains every value needed to start the app as it is:
+
+```env
+DB_ROOT_PASSWORD=root_schimba_ma
+DB_NAME=mentenanta
+DB_USER=mentenanta
+DB_PASSWORD=mentenanta_schimba_ma
+JWT_SECRET=schimba-ma-cu-un-secret-lung-si-aleator-minim-32-caractere
+JWT_EXPIRES_IN=2h
+FRONTEND_PORT=8080
+BACKEND_PORT=3001
+```
+
+These are test values. In a real `.env` the passwords and `JWT_SECRET` are replaced, for example with a secret generated by:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
+```
+
+`docker-compose.yml` uses `${VAR:?message}` for the passwords and `JWT_SECRET`: if one is missing, compose refuses to start and prints the message.
+
+If port 8080 or 3001 is already used on the computer, change `FRONTEND_PORT` or `BACKEND_PORT` in `.env`.
+
+### Common commands
+
+| Command | What it does |
+|---|---|
+| `docker compose up --build` | Builds the images and starts everything |
+| `docker compose up -d` | Starts in the background, without rebuilding |
+| `docker compose ps` | Shows the state of the three services |
+| `docker compose logs -f backend` | Follows the backend log |
+| `docker compose down` | Stops everything and keeps the data |
+| `docker compose down -v` | Stops everything and deletes the database; `schema.sql` runs again |
+| `docker compose config --services` | Checks the file and lists the services without starting anything |
+
+### Development mode
+
+For development, `npm run dev` with instant reload is still used. Because the database no longer publishes its port, add this to the `db` service in `docker-compose.yml` while developing, without committing it:
+
+```yaml
+    ports:
+      - "3306:3306"
+```
+
+### Start-from-zero test
+
+```bash
+docker compose down -v
+git clone https://github.com/davidionut21/mentenanta-auto.git test-final
+cd test-final
+cp .env.example .env
+docker compose up --build
+```
+
+Checked:
+
+- the app opens on http://localhost:8080;
+- login works and the list loads;
+- refreshing a detail page does not give a 404;
+- after `docker compose down` and `docker compose up -d`, the account and the data are still there;
+- the repository contains `.env.example`, but not `.env`.
+
 ## Status
 
 - [x] Stage 1: static mockup
@@ -1112,7 +1248,8 @@ All selectors from Stages 7, 8 and 10 are preserved.
 - [x] Stage 9: own backend with Express
 - [x] Stage 10: MariaDB and full CRUD
 - [x] Stage 11: authentication with JWT
-- [ ] Stage 12: Docker Compose
+- [x] Stage 12: Docker Compose
+- [ ] Stage 13: final presentation
 
 ## Stage 1 checklist
 
